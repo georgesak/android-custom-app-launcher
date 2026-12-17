@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    tools:targetApi="25">
+    <shortcut
+        android:shortcutId="open_app_picker"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_open_picker_short"
+        android:shortcutLongLabel="@string/shortcut_open_picker_long">
+        <intent
+            android:action="com.georgesak.customapplauncher.ACTION_SHOW_APP_PICKER"
+            android:targetPackage="com.georgesak.customapplauncher"
+            android:targetClass="com.georgesak.customapplauncher.MainActivity" />
+    </shortcut>
+</shortcuts>

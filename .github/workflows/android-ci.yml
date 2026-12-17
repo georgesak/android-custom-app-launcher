@@ -1,0 +1,56 @@
+name: Android CI
+
+on:
+  push:
+    branches: [ master, main ]
+    tags: [ 'v*' ]
+  pull_request:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+          cache: 'gradle'
+
+      - name: Run unit tests, lint, and debug build
+        run: ./gradlew assembleDebug testDebugUnitTest lintDebug --no-daemon
+
+      - name: Upload debug artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: debug-artifacts
+          path: |
+            app/build/outputs/apk/debug/app-debug.apk
+            app/build/reports/lint-results-debug.html
+            app/build/test-results/testDebugUnitTest/
+
+      - name: Build signed release APK
+        if: ${{ secrets.SIGNING_KEYSTORE_BASE64 != '' }}
+        env:
+          SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        run: |
+          set -e
+          KEYSTORE_TMP="$RUNNER_TEMP/release.jks"
+          trap 'rm -f "$KEYSTORE_TMP"' EXIT
+          echo "$SIGNING_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_TMP"
+          SIGNING_STORE_FILE="$KEYSTORE_TMP" ./gradlew assembleRelease --no-daemon
+
+      - name: Upload release APK
+        if: ${{ success() && secrets.SIGNING_KEYSTORE_BASE64 != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-apk
+          path: app/build/outputs/apk/release/app-release.apk

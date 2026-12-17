@@ -1,17 +1,209 @@
-package com.example.customapplauncher
+package com.georgesak.customapplauncher
 
+import android.content.Intent
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
-import org.junit.Assert.*
+private class FakeKeyValueStore(
+    initialValues: Map<String, String> = emptyMap()
+) : KeyValueStore {
+    private val data = initialValues.toMutableMap()
 
-/**
- * Example local unit test, which will execute on the development machine (host).
- *
- * See [testing documentation](http://d.android.com/tools/testing).
- */
+    override fun getString(key: String): String? = data[key]
+
+    override fun putString(key: String, value: String) {
+        data[key] = value
+    }
+
+    override fun remove(key: String) {
+        data.remove(key)
+    }
+}
+
 class ExampleUnitTest {
     @Test
-    fun addition_isCorrect() {
-        assertEquals(4, 2 + 2)
+    fun launcherPreferences_emptyStores_returnNull() {
+        val primary = FakeKeyValueStore()
+        val legacy = FakeKeyValueStore()
+        val prefs = LauncherPreferences(primary, legacy)
+
+        assertNull(prefs.getLastLaunchedApp())
+    }
+
+    @Test
+    fun launcherPreferences_setLastLaunchedApp_writesPrimaryAndClearsLegacy() {
+        val primary = FakeKeyValueStore()
+        val legacy = FakeKeyValueStore(
+            mapOf(LauncherPreferences.KEY_LAST_LAUNCHED_APP to "com.legacy.app")
+        )
+        val prefs = LauncherPreferences(primary, legacy)
+
+        prefs.setLastLaunchedApp("com.target.app")
+
+        assertEquals("com.target.app", prefs.getLastLaunchedApp())
+        assertEquals("com.target.app", primary.getString(LauncherPreferences.KEY_LAST_LAUNCHED_APP))
+        assertNull(legacy.getString(LauncherPreferences.KEY_LAST_LAUNCHED_APP))
+    }
+
+    @Test
+    fun launcherPreferences_getLastLaunchedApp_migratesLegacyEntry() {
+        val primary = FakeKeyValueStore()
+        val legacy = FakeKeyValueStore(
+            mapOf(LauncherPreferences.KEY_LAST_LAUNCHED_APP to "com.migrated.app")
+        )
+        val prefs = LauncherPreferences(primary, legacy)
+
+        val loaded = prefs.getLastLaunchedApp()
+
+        assertEquals("com.migrated.app", loaded)
+        assertEquals("com.migrated.app", primary.getString(LauncherPreferences.KEY_LAST_LAUNCHED_APP))
+        assertNull(legacy.getString(LauncherPreferences.KEY_LAST_LAUNCHED_APP))
+    }
+
+    @Test
+    fun launcherPreferences_primaryTakesPrecedenceOverLegacy() {
+        val primary = FakeKeyValueStore(
+            mapOf(LauncherPreferences.KEY_LAST_LAUNCHED_APP to "com.primary.app")
+        )
+        val legacy = FakeKeyValueStore(
+            mapOf(LauncherPreferences.KEY_LAST_LAUNCHED_APP to "com.legacy.app")
+        )
+        val prefs = LauncherPreferences(primary, legacy)
+
+        assertEquals("com.primary.app", prefs.getLastLaunchedApp())
+        assertEquals("com.legacy.app", legacy.getString(LauncherPreferences.KEY_LAST_LAUNCHED_APP))
+    }
+
+    @Test
+    fun launcherPreferences_clearLastLaunchedApp_clearsBothStores() {
+        val primary = FakeKeyValueStore(
+            mapOf(LauncherPreferences.KEY_LAST_LAUNCHED_APP to "com.primary.app")
+        )
+        val legacy = FakeKeyValueStore(
+            mapOf(LauncherPreferences.KEY_LAST_LAUNCHED_APP to "com.legacy.app")
+        )
+        val prefs = LauncherPreferences(primary, legacy)
+
+        prefs.clearLastLaunchedApp()
+
+        assertNull(prefs.getLastLaunchedApp())
+        assertNull(primary.getString(LauncherPreferences.KEY_LAST_LAUNCHED_APP))
+        assertNull(legacy.getString(LauncherPreferences.KEY_LAST_LAUNCHED_APP))
+    }
+
+    @Test
+    fun launcherPreferences_blankValues_areTreatedAsNull() {
+        val primary = FakeKeyValueStore(
+            mapOf(LauncherPreferences.KEY_LAST_LAUNCHED_APP to "   ")
+        )
+        val legacy = FakeKeyValueStore(
+            mapOf(LauncherPreferences.KEY_LAST_LAUNCHED_APP to "")
+        )
+        val prefs = LauncherPreferences(primary, legacy)
+
+        assertNull(prefs.getLastLaunchedApp())
+    }
+
+    @Test
+    fun launcherRouting_shouldShowAppPicker_matchesExpectedTriggers() {
+        assertTrue(LauncherRouting.shouldShowAppPicker(hasShowPickerExtra = true, action = Intent.ACTION_MAIN))
+        assertTrue(
+            LauncherRouting.shouldShowAppPicker(
+                hasShowPickerExtra = false,
+                action = Intent.ACTION_APPLICATION_PREFERENCES
+            )
+        )
+        assertTrue(
+            LauncherRouting.shouldShowAppPicker(
+                hasShowPickerExtra = false,
+                action = LauncherRouting.ACTION_SHOW_APP_PICKER
+            )
+        )
+        assertFalse(LauncherRouting.shouldShowAppPicker(hasShowPickerExtra = false, action = Intent.ACTION_MAIN))
+        assertFalse(LauncherRouting.shouldShowAppPicker(hasShowPickerExtra = false, action = null))
+        assertFalse(LauncherRouting.shouldShowAppPicker(null))
+    }
+
+    @Test
+    fun launcherRouting_shouldAutoLaunchDefaultApp_checksPickerFlagAndPackage() {
+        assertTrue(LauncherRouting.shouldAutoLaunchDefaultApp(showAppPicker = false, lastLaunchedPackage = "com.app"))
+        assertFalse(LauncherRouting.shouldAutoLaunchDefaultApp(showAppPicker = true, lastLaunchedPackage = "com.app"))
+        assertFalse(LauncherRouting.shouldAutoLaunchDefaultApp(showAppPicker = false, lastLaunchedPackage = null))
+        assertFalse(LauncherRouting.shouldAutoLaunchDefaultApp(showAppPicker = false, lastLaunchedPackage = "  "))
+    }
+
+    @Test
+    fun appListFilter_pinsSelectedAppFirst_andSortsCaseInsensitively() {
+        val entries = listOf(
+            "com.zoom" to "Zoom",
+            "com.calc" to "calculator",
+            "com.alpha" to "Alpha"
+        )
+
+        val result = AppListFilter.filterAndSort(
+            apps = entries,
+            selectedPackageName = "com.zoom",
+            query = "",
+            packageNameSelector = { it.first },
+            labelSelector = { it.second }
+        )
+
+        assertEquals(
+            listOf(
+                "com.zoom" to "Zoom",
+                "com.alpha" to "Alpha",
+                "com.calc" to "calculator"
+            ),
+            result
+        )
+    }
+
+    @Test
+    fun appListFilter_breaksLabelTiesByPackageName() {
+        val entries = listOf(
+            "com.z.browser" to "Browser",
+            "com.a.browser" to "Browser"
+        )
+
+        val result = AppListFilter.filterAndSort(
+            apps = entries,
+            selectedPackageName = null,
+            query = "",
+            packageNameSelector = { it.first },
+            labelSelector = { it.second }
+        )
+
+        assertEquals(listOf("com.a.browser", "com.z.browser"), result.map { it.first })
+    }
+
+    @Test
+    fun appListFilter_trimsWhitespaceAndFiltersCaseInsensitively() {
+        val entries = listOf(
+            "com.movie" to "Movie Poster",
+            "com.music" to "Music Player",
+            "com.settings" to "Settings"
+        )
+
+        val result = AppListFilter.filterAndSort(
+            apps = entries,
+            selectedPackageName = null,
+            query = "  poster  ",
+            packageNameSelector = { it.first },
+            labelSelector = { it.second }
+        )
+
+        assertEquals(listOf("com.movie" to "Movie Poster"), result)
+
+        val emptyResult = AppListFilter.filterAndSort(
+            apps = entries,
+            selectedPackageName = "com.movie",
+            query = "nonexistent",
+            packageNameSelector = { it.first },
+            labelSelector = { it.second }
+        )
+        assertTrue(emptyResult.isEmpty())
     }
 }
