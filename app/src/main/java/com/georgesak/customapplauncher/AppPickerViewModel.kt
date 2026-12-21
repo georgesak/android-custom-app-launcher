@@ -52,7 +52,12 @@ class AppPickerViewModel(
     suspend fun loadIcon(item: AppItem, sizePx: Int): ImageBitmap? =
         repository.loadIcon(item, sizePx)
 
-    fun tryLaunchItem(item: AppItem): Boolean = repository.tryLaunchItem(item)
+    fun tryLaunchItem(item: AppItem, launchContext: Context? = null): Boolean =
+        if (launchContext != null) {
+            repository.tryLaunchItem(item, launchContext = launchContext)
+        } else {
+            repository.tryLaunchItem(item)
+        }
 
     fun tryLaunchPackage(packageName: String): Boolean = repository.tryLaunchPackage(packageName)
 

@@ -1,16 +1,12 @@
 package com.georgesak.customapplauncher
 
-import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Context
-import android.content.Intent
 import android.content.pm.LauncherApps
 import android.content.pm.PackageManager
 import android.os.Handler
 import android.os.Looper
-import android.os.Process
 import android.os.UserHandle
-import android.os.UserManager
 import android.util.LruCache
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -47,8 +43,7 @@ class InstalledAppsRepository(context: Context) {
     private val appContext = context.applicationContext
     private val launcherApps =
         appContext.getSystemService(Context.LAUNCHER_APPS_SERVICE) as LauncherApps
-    private val userManager =
-        appContext.getSystemService(Context.USER_SERVICE) as UserManager
+    private val appLauncher = AppLauncher(appContext)
 
     private val iconCache = LruCache<String, ImageBitmap>(150)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -165,73 +160,27 @@ class InstalledAppsRepository(context: Context) {
         }
     }
 
-    fun isPackageLaunchable(packageName: String): Boolean {
-        return orderedProfiles().any { profile ->
-            runCatching {
-                launcherApps.getActivityList(packageName, profile).isNotEmpty()
-            }.getOrDefault(false)
-        }
-    }
+    fun isPackageLaunchable(packageName: String): Boolean =
+        appLauncher.isPackageLaunchable(packageName)
 
-    fun tryLaunchItem(item: AppItem): Boolean {
-        return try {
-            launcherApps.startMainActivity(item.componentName, item.userHandle, null, null)
-            true
-        } catch (_: ActivityNotFoundException) {
-            false
-        } catch (_: SecurityException) {
-            false
-        } catch (_: IllegalArgumentException) {
-            false
-        }
-    }
+    fun tryLaunchItem(
+        item: AppItem,
+        launchContext: Context = appContext,
+        animate: Boolean = true
+    ): Boolean = appLauncher.tryLaunchItem(item, launchContext, animate)
 
-    fun tryLaunchPackage(packageName: String): Boolean {
-        for (profile in orderedProfiles()) {
-            val info = runCatching {
-                launcherApps.getActivityList(packageName, profile).firstOrNull()
-            }.getOrNull()
-            if (info != null) {
-                val launched = try {
-                    launcherApps.startMainActivity(info.componentName, profile, null, null)
-                    true
-                } catch (_: ActivityNotFoundException) {
-                    false
-                } catch (_: SecurityException) {
-                    false
-                } catch (_: IllegalArgumentException) {
-                    false
-                }
-                if (launched) return true
-            }
-        }
-
-        val fallbackIntent = appContext.packageManager.getLaunchIntentForPackage(packageName)
-            ?: return false
-        fallbackIntent.addFlags(
-            Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
-        )
-        return try {
-            appContext.startActivity(fallbackIntent)
-            true
-        } catch (_: ActivityNotFoundException) {
-            false
-        } catch (_: SecurityException) {
-            false
-        }
-    }
+    fun tryLaunchPackage(
+        packageName: String,
+        launchContext: Context = appContext,
+        animate: Boolean = true
+    ): Boolean = appLauncher.tryLaunchPackage(packageName, launchContext, animate)
 
     fun close() {
         runCatching { launcherApps.unregisterCallback(callback) }
         scope.cancel()
     }
 
-    private fun orderedProfiles(): List<UserHandle> {
-        val myUser = Process.myUserHandle()
-        val profiles = runCatching { userManager.userProfiles }.getOrNull().orEmpty()
-        if (profiles.isEmpty()) return listOf(myUser)
-        return listOf(myUser) + profiles.filter { it != myUser }
-    }
+    private fun orderedProfiles(): List<UserHandle> = appLauncher.orderedProfiles()
 
     private fun evictPackageFromCache(packageName: String) {
         val prefix = "$packageName:"

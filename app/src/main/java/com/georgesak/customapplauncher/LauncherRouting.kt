@@ -1,5 +1,6 @@
 package com.georgesak.customapplauncher
 
+import android.content.ComponentName
 import android.content.Intent
 
 /**
@@ -8,6 +9,7 @@ import android.content.Intent
  */
 object LauncherRouting {
     const val EXTRA_SHOW_APP_PICKER = "show_app_picker"
+    const val EXTRA_FROM_HOME_INTENT = "from_home_intent"
     const val ACTION_SHOW_APP_PICKER = "com.georgesak.customapplauncher.ACTION_SHOW_APP_PICKER"
 
     fun shouldShowAppPicker(hasShowPickerExtra: Boolean, action: String?): Boolean {
@@ -24,7 +26,37 @@ object LauncherRouting {
         )
     }
 
+    fun isHomeIntent(categories: Set<String>?): Boolean {
+        return categories?.contains(Intent.CATEGORY_HOME) == true
+    }
+
+    fun isHomeIntent(intent: Intent?): Boolean {
+        return isHomeIntent(intent?.categories)
+    }
+
+    fun shouldConsumeBackOnPicker(
+        isDefaultHomeApp: Boolean,
+        fromHomeIntent: Boolean,
+        selectedPackageName: String?
+    ): Boolean {
+        return isDefaultHomeApp && fromHomeIntent && selectedPackageName.isNullOrBlank()
+    }
+
     fun shouldAutoLaunchDefaultApp(showAppPicker: Boolean, lastLaunchedPackage: String?): Boolean {
         return !showAppPicker && !lastLaunchedPackage.isNullOrBlank()
+    }
+
+    fun mainLaunchFlags(animate: Boolean): Int {
+        val baseFlags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
+        return if (animate) baseFlags else baseFlags or Intent.FLAG_ACTIVITY_NO_ANIMATION
+    }
+
+    fun createMainLaunchIntent(componentName: ComponentName, animate: Boolean = true): Intent {
+        return Intent(Intent.ACTION_MAIN).apply {
+            addCategory(Intent.CATEGORY_LAUNCHER)
+            setPackage(componentName.packageName)
+            component = componentName
+            addFlags(mainLaunchFlags(animate))
+        }
     }
 }

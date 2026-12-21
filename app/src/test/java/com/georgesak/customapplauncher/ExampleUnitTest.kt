@@ -136,6 +136,67 @@ class ExampleUnitTest {
     }
 
     @Test
+    fun launcherRouting_isHomeIntent_checksCategoryHome() {
+        assertTrue(LauncherRouting.isHomeIntent(setOf(Intent.CATEGORY_HOME)))
+        assertTrue(LauncherRouting.isHomeIntent(setOf(Intent.CATEGORY_DEFAULT, Intent.CATEGORY_HOME)))
+        assertFalse(LauncherRouting.isHomeIntent(setOf(Intent.CATEGORY_LAUNCHER)))
+        assertFalse(LauncherRouting.isHomeIntent(emptySet()))
+        assertFalse(LauncherRouting.isHomeIntent(categories = null))
+    }
+
+    @Test
+    fun launcherRouting_shouldConsumeBackOnPicker_requiresDefaultHomeFromHomeWithoutSelection() {
+        assertTrue(
+            LauncherRouting.shouldConsumeBackOnPicker(
+                isDefaultHomeApp = true,
+                fromHomeIntent = true,
+                selectedPackageName = null
+            )
+        )
+        assertTrue(
+            LauncherRouting.shouldConsumeBackOnPicker(
+                isDefaultHomeApp = true,
+                fromHomeIntent = true,
+                selectedPackageName = "   "
+            )
+        )
+        assertFalse(
+            LauncherRouting.shouldConsumeBackOnPicker(
+                isDefaultHomeApp = false,
+                fromHomeIntent = true,
+                selectedPackageName = null
+            )
+        )
+        assertFalse(
+            LauncherRouting.shouldConsumeBackOnPicker(
+                isDefaultHomeApp = true,
+                fromHomeIntent = false,
+                selectedPackageName = null
+            )
+        )
+        assertFalse(
+            LauncherRouting.shouldConsumeBackOnPicker(
+                isDefaultHomeApp = true,
+                fromHomeIntent = true,
+                selectedPackageName = "com.app"
+            )
+        )
+    }
+
+    @Test
+    fun launcherRouting_mainLaunchFlags_togglesNoAnimationFlag() {
+        val animatedFlags = LauncherRouting.mainLaunchFlags(animate = true)
+        assertTrue((animatedFlags and Intent.FLAG_ACTIVITY_NEW_TASK) != 0)
+        assertTrue((animatedFlags and Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED) != 0)
+        assertEquals(0, animatedFlags and Intent.FLAG_ACTIVITY_NO_ANIMATION)
+
+        val silentFlags = LauncherRouting.mainLaunchFlags(animate = false)
+        assertTrue((silentFlags and Intent.FLAG_ACTIVITY_NEW_TASK) != 0)
+        assertTrue((silentFlags and Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED) != 0)
+        assertTrue((silentFlags and Intent.FLAG_ACTIVITY_NO_ANIMATION) != 0)
+    }
+
+    @Test
     fun appListFilter_pinsSelectedAppFirst_andSortsCaseInsensitively() {
         val entries = listOf(
             "com.zoom" to "Zoom",
