@@ -1,11 +1,10 @@
 package com.georgesak.customapplauncher
 
-import android.app.ActivityOptions
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import android.content.pm.LauncherApps
-import android.os.Bundle
 import android.os.Process
 import android.os.UserHandle
 import android.os.UserManager
@@ -16,10 +15,12 @@ import android.os.UserManager
  */
 class AppLauncher(context: Context) {
     private val appContext = context.applicationContext
-    private val launcherApps =
+    private val launcherApps: LauncherApps by lazy {
         appContext.getSystemService(Context.LAUNCHER_APPS_SERVICE) as LauncherApps
-    private val userManager =
+    }
+    private val userManager: UserManager by lazy {
         appContext.getSystemService(Context.USER_SERVICE) as UserManager
+    }
 
     fun orderedProfiles(): List<UserHandle> {
         val myUser = Process.myUserHandle()
@@ -36,37 +37,26 @@ class AppLauncher(context: Context) {
         }
     }
 
-    fun tryLaunchItem(
-        item: AppItem,
-        launchContext: Context = appContext,
-        animate: Boolean = true
-    ): Boolean = tryLaunchComponent(item.componentName, item.userHandle, launchContext, animate)
+    fun tryLaunchItem(item: AppItem, launchContext: Context = appContext): Boolean =
+        tryLaunchComponent(item.componentName, item.userHandle, launchContext)
 
     fun tryLaunchComponent(
         componentName: ComponentName,
         userHandle: UserHandle,
-        launchContext: Context = appContext,
-        animate: Boolean = true
+        launchContext: Context = appContext
     ): Boolean {
-        val options = createLaunchOptions(launchContext, animate)
-
-        if (userHandle == Process.myUserHandle()) {
-            val intent = LauncherRouting.createMainLaunchIntent(componentName, animate)
-            val startedDirectly = try {
-                launchContext.startActivity(intent, options)
-                true
-            } catch (_: ActivityNotFoundException) {
-                false
-            } catch (_: SecurityException) {
-                false
-            } catch (_: IllegalArgumentException) {
-                false
-            }
-            if (startedDirectly) return true
+        if (userHandle == Process.myUserHandle() &&
+            tryLaunchDirectComponent(
+                launchContext = launchContext,
+                packageName = componentName.packageName,
+                className = componentName.className
+            )
+        ) {
+            return true
         }
 
         return try {
-            launcherApps.startMainActivity(componentName, userHandle, null, options)
+            launcherApps.startMainActivity(componentName, userHandle, null, null)
             true
         } catch (_: ActivityNotFoundException) {
             false
@@ -80,25 +70,30 @@ class AppLauncher(context: Context) {
     fun tryLaunchPackage(
         packageName: String,
         launchContext: Context = appContext,
-        animate: Boolean = true
+        onPrimaryComponentResolved: ((ComponentName) -> Unit)? = null
     ): Boolean {
         for (profile in orderedProfiles()) {
             val info = runCatching {
                 launcherApps.getActivityList(packageName, profile).firstOrNull()
             }.getOrNull()
             if (info != null &&
-                tryLaunchComponent(info.componentName, profile, launchContext, animate)
+                tryLaunchComponent(info.componentName, profile, launchContext)
             ) {
+                if (profile == Process.myUserHandle()) {
+                    onPrimaryComponentResolved?.invoke(info.componentName)
+                }
                 return true
             }
         }
 
         val fallbackIntent = appContext.packageManager.getLaunchIntentForPackage(packageName)
             ?: return false
-        fallbackIntent.addFlags(LauncherRouting.mainLaunchFlags(animate))
-        val options = createLaunchOptions(launchContext, animate)
+        fallbackIntent.flags = LauncherRouting.directLaunchFlags()
+        fallbackIntent.setPackage(null)
+        fallbackIntent.removeCategory(Intent.CATEGORY_LAUNCHER)
         return try {
-            launchContext.startActivity(fallbackIntent, options)
+            launchContext.startActivity(fallbackIntent)
+            fallbackIntent.component?.let { onPrimaryComponentResolved?.invoke(it) }
             true
         } catch (_: ActivityNotFoundException) {
             false
@@ -107,10 +102,23 @@ class AppLauncher(context: Context) {
         }
     }
 
-    private fun createLaunchOptions(launchContext: Context, animate: Boolean): Bundle? {
-        if (animate) return null
-        return runCatching {
-            ActivityOptions.makeCustomAnimation(launchContext, 0, 0).toBundle()
-        }.getOrNull()
+    companion object {
+        fun tryLaunchDirectComponent(
+            launchContext: Context,
+            packageName: String,
+            className: String
+        ): Boolean {
+            val intent = LauncherRouting.createDirectLaunchIntent(packageName, className)
+            return try {
+                launchContext.startActivity(intent)
+                true
+            } catch (_: ActivityNotFoundException) {
+                false
+            } catch (_: SecurityException) {
+                false
+            } catch (_: IllegalArgumentException) {
+                false
+            }
+        }
     }
 }

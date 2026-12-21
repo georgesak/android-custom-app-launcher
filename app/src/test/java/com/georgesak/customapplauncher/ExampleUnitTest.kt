@@ -108,6 +108,33 @@ class ExampleUnitTest {
     }
 
     @Test
+    fun launcherPreferences_className_persistsAndClearsProperly() {
+        val primary = FakeKeyValueStore()
+        val legacy = FakeKeyValueStore()
+        val prefs = LauncherPreferences(primary, legacy)
+
+        assertNull(prefs.getLastLaunchedClass())
+
+        prefs.setLastLaunchedApp("com.target.app", "com.target.app.MainActivity")
+        assertEquals("com.target.app", prefs.getLastLaunchedApp())
+        assertEquals("com.target.app.MainActivity", prefs.getLastLaunchedClass())
+
+        prefs.setLastLaunchedApp("com.other.app")
+        assertEquals("com.other.app", prefs.getLastLaunchedApp())
+        assertNull(prefs.getLastLaunchedClass())
+
+        prefs.setLastLaunchedApp("com.target.app", "com.target.app.MainActivity")
+        prefs.setLastLaunchedApp("com.third.app", "   ")
+        assertEquals("com.third.app", prefs.getLastLaunchedApp())
+        assertNull(prefs.getLastLaunchedClass())
+
+        prefs.setLastLaunchedApp("com.target.app", "com.target.app.MainActivity")
+        prefs.clearLastLaunchedApp()
+        assertNull(prefs.getLastLaunchedApp())
+        assertNull(prefs.getLastLaunchedClass())
+    }
+
+    @Test
     fun launcherRouting_shouldShowAppPicker_matchesExpectedTriggers() {
         assertTrue(LauncherRouting.shouldShowAppPicker(hasShowPickerExtra = true, action = Intent.ACTION_MAIN))
         assertTrue(
@@ -184,16 +211,11 @@ class ExampleUnitTest {
     }
 
     @Test
-    fun launcherRouting_mainLaunchFlags_togglesNoAnimationFlag() {
-        val animatedFlags = LauncherRouting.mainLaunchFlags(animate = true)
-        assertTrue((animatedFlags and Intent.FLAG_ACTIVITY_NEW_TASK) != 0)
-        assertTrue((animatedFlags and Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED) != 0)
-        assertEquals(0, animatedFlags and Intent.FLAG_ACTIVITY_NO_ANIMATION)
-
-        val silentFlags = LauncherRouting.mainLaunchFlags(animate = false)
-        assertTrue((silentFlags and Intent.FLAG_ACTIVITY_NEW_TASK) != 0)
-        assertTrue((silentFlags and Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED) != 0)
-        assertTrue((silentFlags and Intent.FLAG_ACTIVITY_NO_ANIMATION) != 0)
+    fun launcherRouting_directLaunchFlags_usesPureNewTaskOnly() {
+        val flags = LauncherRouting.directLaunchFlags()
+        assertEquals(Intent.FLAG_ACTIVITY_NEW_TASK, flags)
+        assertEquals(0, flags and Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+        assertEquals(0, flags and Intent.FLAG_ACTIVITY_NO_ANIMATION)
     }
 
     @Test

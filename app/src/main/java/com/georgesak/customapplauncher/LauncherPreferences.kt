@@ -60,13 +60,24 @@ class LauncherPreferences internal constructor(
         return null
     }
 
-    fun setLastLaunchedApp(packageName: String) {
+    fun getLastLaunchedClass(): String? {
+        val cls = primaryStore.getString(KEY_LAST_LAUNCHED_CLASS)
+        return if (!cls.isNullOrBlank()) cls else null
+    }
+
+    fun setLastLaunchedApp(packageName: String, className: String? = null) {
         primaryStore.putString(KEY_LAST_LAUNCHED_APP, packageName)
+        if (!className.isNullOrBlank()) {
+            primaryStore.putString(KEY_LAST_LAUNCHED_CLASS, className)
+        } else {
+            primaryStore.remove(KEY_LAST_LAUNCHED_CLASS)
+        }
         legacyStore?.remove(KEY_LAST_LAUNCHED_APP)
     }
 
     fun clearLastLaunchedApp() {
         primaryStore.remove(KEY_LAST_LAUNCHED_APP)
+        primaryStore.remove(KEY_LAST_LAUNCHED_CLASS)
         legacyStore?.remove(KEY_LAST_LAUNCHED_APP)
     }
 
@@ -74,5 +85,6 @@ class LauncherPreferences internal constructor(
         const val PREFS_NAME = "app_launcher_prefs"
         const val LEGACY_ACTIVITY_PREFS_NAME = "MainActivity"
         const val KEY_LAST_LAUNCHED_APP = "last_launched_app"
+        const val KEY_LAST_LAUNCHED_CLASS = "last_launched_class"
     }
 }

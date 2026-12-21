@@ -46,17 +46,19 @@ object LauncherRouting {
         return !showAppPicker && !lastLaunchedPackage.isNullOrBlank()
     }
 
-    fun mainLaunchFlags(animate: Boolean): Int {
-        val baseFlags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
-        return if (animate) baseFlags else baseFlags or Intent.FLAG_ACTIVITY_NO_ANIMATION
+    fun directLaunchFlags(): Int = Intent.FLAG_ACTIVITY_NEW_TASK
+
+    fun createDirectLaunchIntent(packageName: String, className: String): Intent {
+        return Intent(Intent.ACTION_MAIN).apply {
+            addFlags(directLaunchFlags())
+            setClassName(packageName, className)
+        }
     }
 
-    fun createMainLaunchIntent(componentName: ComponentName, animate: Boolean = true): Intent {
-        return Intent(Intent.ACTION_MAIN).apply {
-            addCategory(Intent.CATEGORY_LAUNCHER)
-            setPackage(componentName.packageName)
-            component = componentName
-            addFlags(mainLaunchFlags(animate))
-        }
+    fun createDirectLaunchIntent(componentName: ComponentName): Intent {
+        return createDirectLaunchIntent(
+            packageName = componentName.packageName,
+            className = componentName.className
+        )
     }
 }

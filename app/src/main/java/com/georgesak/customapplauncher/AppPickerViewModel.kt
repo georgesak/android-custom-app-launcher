@@ -37,8 +37,18 @@ class AppPickerViewModel(
         return saved
     }
 
+    fun setDefaultItem(item: AppItem) {
+        val className = if (item.userHandle == android.os.Process.myUserHandle()) {
+            item.componentName.className
+        } else {
+            null
+        }
+        preferences.setLastLaunchedApp(item.packageName, className)
+        _selectedPackageName.value = item.packageName
+    }
+
     fun setDefaultPackage(packageName: String) {
-        preferences.setLastLaunchedApp(packageName)
+        preferences.setLastLaunchedApp(packageName, null)
         _selectedPackageName.value = packageName
     }
 

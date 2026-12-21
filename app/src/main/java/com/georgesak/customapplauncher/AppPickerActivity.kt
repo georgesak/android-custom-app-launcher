@@ -136,7 +136,7 @@ class AppPickerActivity : ComponentActivity() {
 
     private fun handleSelectDefaultApp(item: AppItem) {
         if (viewModel.tryLaunchItem(item, launchContext = this)) {
-            viewModel.setDefaultPackage(item.packageName)
+            viewModel.setDefaultItem(item)
             refreshNotificationState()
             finish()
         } else {

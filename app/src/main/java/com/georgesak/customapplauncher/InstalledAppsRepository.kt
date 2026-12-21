@@ -165,15 +165,13 @@ class InstalledAppsRepository(context: Context) {
 
     fun tryLaunchItem(
         item: AppItem,
-        launchContext: Context = appContext,
-        animate: Boolean = true
-    ): Boolean = appLauncher.tryLaunchItem(item, launchContext, animate)
+        launchContext: Context = appContext
+    ): Boolean = appLauncher.tryLaunchItem(item, launchContext)
 
     fun tryLaunchPackage(
         packageName: String,
-        launchContext: Context = appContext,
-        animate: Boolean = true
-    ): Boolean = appLauncher.tryLaunchPackage(packageName, launchContext, animate)
+        launchContext: Context = appContext
+    ): Boolean = appLauncher.tryLaunchPackage(packageName, launchContext)
 
     fun close() {
         runCatching { launcherApps.unregisterCallback(callback) }
