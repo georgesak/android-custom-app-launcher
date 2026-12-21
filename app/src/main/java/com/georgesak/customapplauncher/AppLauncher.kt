@@ -24,17 +24,43 @@ class AppLauncher(context: Context) {
 
     fun orderedProfiles(): List<UserHandle> {
         val myUser = Process.myUserHandle()
-        val profiles = runCatching { userManager.userProfiles }.getOrNull().orEmpty()
-        if (profiles.isEmpty()) return listOf(myUser)
-        return listOf(myUser) + profiles.filter { it != myUser }
+        val profiles = runCatching { userManager.userProfiles }.getOrNull()
+        if (profiles.isNullOrEmpty() || (profiles.size == 1 && profiles[0] == myUser)) {
+            return listOf(myUser)
+        }
+        val ordered = ArrayList<UserHandle>(profiles.size + 1)
+        ordered.add(myUser)
+        for (profile in profiles) {
+            if (profile != myUser && !ordered.contains(profile)) {
+                ordered.add(profile)
+            }
+        }
+        return ordered
+    }
+
+    fun nonPrimaryUserSerialOrNull(userHandle: UserHandle): Long? {
+        if (userHandle == Process.myUserHandle()) return null
+        return runCatching { userManager.getSerialNumberForUser(userHandle) }
+            .getOrDefault(-1L)
+            .takeIf { it >= 0L }
+    }
+
+    fun resolveExistingUserHandle(userSerialNumber: Long): UserHandle? {
+        return runCatching { userManager.getUserForSerialNumber(userSerialNumber) }.getOrNull()
+    }
+
+    fun isPackageLaunchableInProfile(packageName: String, profile: UserHandle): Boolean {
+        return runCatching {
+            launcherApps.getActivityList(packageName, profile).isNotEmpty()
+        }.getOrDefault(false)
+    }
+
+    fun findLaunchableProfileForPackage(packageName: String): UserHandle? {
+        return orderedProfiles().firstOrNull { isPackageLaunchableInProfile(packageName, it) }
     }
 
     fun isPackageLaunchable(packageName: String): Boolean {
-        return orderedProfiles().any { profile ->
-            runCatching {
-                launcherApps.getActivityList(packageName, profile).isNotEmpty()
-            }.getOrDefault(false)
-        }
+        return findLaunchableProfileForPackage(packageName) != null
     }
 
     fun tryLaunchItem(item: AppItem, launchContext: Context = appContext): Boolean =
@@ -67,10 +93,48 @@ class AppLauncher(context: Context) {
         }
     }
 
+    fun tryLaunchSavedTarget(
+        target: SavedLaunchTarget,
+        launchContext: Context = appContext,
+        onTargetResolved: ((packageName: String, className: String?, userSerialNumber: Long?) -> Unit)? = null
+    ): Boolean {
+        val serial = target.userSerialNumber
+        if (serial != null) {
+            val targetUser = resolveExistingUserHandle(serial) ?: return false
+            if (!target.className.isNullOrBlank() &&
+                tryLaunchComponent(
+                    ComponentName(target.packageName, target.className),
+                    targetUser,
+                    launchContext
+                )
+            ) {
+                return true
+            }
+            val info = runCatching {
+                launcherApps.getActivityList(target.packageName, targetUser).firstOrNull()
+            }.getOrNull() ?: return false
+            if (tryLaunchComponent(info.componentName, targetUser, launchContext)) {
+                onTargetResolved?.invoke(
+                    info.componentName.packageName,
+                    info.componentName.className,
+                    nonPrimaryUserSerialOrNull(targetUser)
+                )
+                return true
+            }
+            return false
+        }
+
+        return tryLaunchPackage(
+            packageName = target.packageName,
+            launchContext = launchContext,
+            onTargetResolved = onTargetResolved
+        )
+    }
+
     fun tryLaunchPackage(
         packageName: String,
         launchContext: Context = appContext,
-        onPrimaryComponentResolved: ((ComponentName) -> Unit)? = null
+        onTargetResolved: ((packageName: String, className: String?, userSerialNumber: Long?) -> Unit)? = null
     ): Boolean {
         for (profile in orderedProfiles()) {
             val info = runCatching {
@@ -79,9 +143,11 @@ class AppLauncher(context: Context) {
             if (info != null &&
                 tryLaunchComponent(info.componentName, profile, launchContext)
             ) {
-                if (profile == Process.myUserHandle()) {
-                    onPrimaryComponentResolved?.invoke(info.componentName)
-                }
+                onTargetResolved?.invoke(
+                    info.componentName.packageName,
+                    info.componentName.className,
+                    nonPrimaryUserSerialOrNull(profile)
+                )
                 return true
             }
         }
@@ -93,7 +159,9 @@ class AppLauncher(context: Context) {
         fallbackIntent.removeCategory(Intent.CATEGORY_LAUNCHER)
         return try {
             launchContext.startActivity(fallbackIntent)
-            fallbackIntent.component?.let { onPrimaryComponentResolved?.invoke(it) }
+            fallbackIntent.component?.let {
+                onTargetResolved?.invoke(it.packageName, it.className, null)
+            }
             true
         } catch (_: ActivityNotFoundException) {
             false

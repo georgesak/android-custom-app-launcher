@@ -1,19 +1,24 @@
 package com.georgesak.customapplauncher
 
 import android.content.Context
+import android.os.Process
+import android.os.UserHandle
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 
 /**
  * Coordinates installed app loading, icon caching, and default home-app selection state.
  */
 class AppPickerViewModel(
     private val repository: InstalledAppsRepository,
-    private val preferences: LauncherPreferences
+    private val preferences: LauncherPreferences,
+    private val closeRepositoryOnClear: Boolean = false
 ) : ViewModel() {
 
     val apps: StateFlow<List<AppItem>> = repository.apps
@@ -22,39 +27,64 @@ class AppPickerViewModel(
     private val _selectedPackageName = MutableStateFlow<String?>(null)
     val selectedPackageName: StateFlow<String?> = _selectedPackageName.asStateFlow()
 
+    private val _selectedUserHandle = MutableStateFlow<UserHandle?>(null)
+    val selectedUserHandle: StateFlow<UserHandle?> = _selectedUserHandle.asStateFlow()
+
     init {
         syncSelectedPackage()
+        viewModelScope.launch {
+            repository.apps.collect {
+                if (!repository.isLoading.value) {
+                    syncSelectedPackage()
+                }
+            }
+        }
     }
 
     fun syncSelectedPackage(): String? {
-        val saved = preferences.getLastLaunchedApp()
-        if (saved != null && !repository.isPackageLaunchable(saved)) {
-            preferences.clearLastLaunchedApp()
+        val target = preferences.getSavedTarget()
+        if (target == null) {
             _selectedPackageName.value = null
+            _selectedUserHandle.value = null
             return null
         }
-        _selectedPackageName.value = saved
-        return saved
+
+        if (!repository.isLoading.value) {
+            if (!repository.isSavedTargetLaunchable(target)) {
+                preferences.clearLastLaunchedApp()
+                _selectedPackageName.value = null
+                _selectedUserHandle.value = null
+                return null
+            }
+            _selectedPackageName.value = target.packageName
+            _selectedUserHandle.value = repository.resolveUserHandleForTarget(target)
+            return target.packageName
+        }
+
+        _selectedPackageName.value = target.packageName
+        _selectedUserHandle.value = if (target.userSerialNumber != null) {
+            repository.resolveUserHandleForTarget(target)
+        } else {
+            Process.myUserHandle()
+        }
+        return target.packageName
     }
 
     fun setDefaultItem(item: AppItem) {
-        val className = if (item.userHandle == android.os.Process.myUserHandle()) {
-            item.componentName.className
-        } else {
-            null
-        }
-        preferences.setLastLaunchedApp(item.packageName, className)
+        val userSerial = repository.nonPrimaryUserSerialOrNull(item.userHandle)
+        preferences.setLastLaunchedApp(
+            packageName = item.packageName,
+            className = item.componentName.className,
+            userSerialNumber = userSerial
+        )
         _selectedPackageName.value = item.packageName
-    }
-
-    fun setDefaultPackage(packageName: String) {
-        preferences.setLastLaunchedApp(packageName, null)
-        _selectedPackageName.value = packageName
+        _selectedUserHandle.value = item.userHandle
     }
 
     fun clearDefaultPackage() {
         preferences.clearLastLaunchedApp()
         _selectedPackageName.value = null
+        _selectedUserHandle.value = null
     }
 
     fun getCachedIcon(stableKey: String): ImageBitmap? = repository.getCachedIcon(stableKey)
@@ -69,13 +99,15 @@ class AppPickerViewModel(
             repository.tryLaunchItem(item)
         }
 
-    fun tryLaunchPackage(packageName: String): Boolean = repository.tryLaunchPackage(packageName)
-
     fun refreshApps() = repository.refreshApps()
+
+    fun refreshAppsIfNeeded() = repository.refreshAppsIfNeeded()
 
     override fun onCleared() {
         super.onCleared()
-        repository.close()
+        if (closeRepositoryOnClear) {
+            repository.close()
+        }
     }
 
     companion object {
@@ -86,8 +118,9 @@ class AppPickerViewModel(
                 override fun <T : ViewModel> create(modelClass: Class<T>): T {
                     if (modelClass.isAssignableFrom(AppPickerViewModel::class.java)) {
                         return AppPickerViewModel(
-                            repository = InstalledAppsRepository(appContext),
-                            preferences = LauncherPreferences(appContext)
+                            repository = InstalledAppsRepository.getInstance(appContext),
+                            preferences = LauncherPreferences(appContext),
+                            closeRepositoryOnClear = false
                         ) as T
                     }
                     throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")

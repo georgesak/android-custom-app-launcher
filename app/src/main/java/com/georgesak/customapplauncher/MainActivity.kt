@@ -1,17 +1,19 @@
 package com.georgesak.customapplauncher
 
 import android.app.Activity
-import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.widget.Toast
-import java.util.concurrent.Executors
 
 /**
  * Lightweight translucent routing trampoline for HOME, launcher, shortcut, and
  * settings entry points using a zero-IPC direct component launch fast path.
  */
 class MainActivity : Activity() {
+    private val preferences by lazy(LazyThreadSafetyMode.NONE) {
+        LauncherPreferences(applicationContext)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         routeAndFinish(intent)
@@ -25,26 +27,23 @@ class MainActivity : Activity() {
 
     private fun routeAndFinish(currentIntent: Intent?) {
         val appContext = applicationContext
-        val preferences = LauncherPreferences(appContext)
         val showPicker = LauncherRouting.shouldShowAppPicker(currentIntent)
-        val targetPackage = preferences.getLastLaunchedApp()
+        val target = if (!showPicker) preferences.getSavedTarget() else null
 
-        if (LauncherRouting.shouldAutoLaunchDefaultApp(showPicker, targetPackage) &&
-            targetPackage != null
+        if (target != null &&
+            LauncherRouting.shouldAutoLaunchDefaultApp(showPicker, target.packageName)
         ) {
-            val cachedClass = preferences.getLastLaunchedClass()
-            val launchedFast = !cachedClass.isNullOrBlank() &&
-                AppLauncher.tryLaunchDirectComponent(this, targetPackage, cachedClass)
-            val launched = launchedFast || AppLauncher(appContext).tryLaunchPackage(
-                packageName = targetPackage,
+            val launchedFast = target.userSerialNumber == null &&
+                !target.className.isNullOrBlank() &&
+                AppLauncher.tryLaunchDirectComponent(this, target.packageName, target.className)
+            val launched = launchedFast || AppLauncher(appContext).tryLaunchSavedTarget(
+                target = target,
                 launchContext = this,
-                onPrimaryComponentResolved = { resolved ->
-                    preferences.setLastLaunchedApp(resolved.packageName, resolved.className)
-                }
+                onTargetResolved = preferences::setLastLaunchedApp
             )
             if (launched) {
                 finish()
-                ensureNotificationAsync(appContext)
+                AppPickerNotificationHelper.ensureNotificationAsync(appContext)
                 return
             }
 
@@ -64,16 +63,6 @@ class MainActivity : Activity() {
         }
         startActivity(pickerIntent)
         finish()
-        ensureNotificationAsync(appContext)
-    }
-
-    companion object {
-        private val notificationExecutor = Executors.newSingleThreadExecutor()
-
-        private fun ensureNotificationAsync(appContext: Context) {
-            notificationExecutor.execute {
-                AppPickerNotificationHelper.showNotification(appContext, onlyIfMissing = true)
-            }
-        }
+        AppPickerNotificationHelper.ensureNotificationAsync(appContext)
     }
 }

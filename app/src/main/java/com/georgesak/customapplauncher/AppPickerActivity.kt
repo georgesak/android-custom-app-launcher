@@ -18,8 +18,10 @@ import androidx.activity.viewModels
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
 import com.georgesak.customapplauncher.ui.AppListScreen
 import com.georgesak.customapplauncher.ui.theme.CustomAppLauncherTheme
 
@@ -45,10 +47,6 @@ class AppPickerActivity : ComponentActivity() {
         enableEdgeToEdge()
 
         fromHomeIntent = intent?.getBooleanExtra(LauncherRouting.EXTRA_FROM_HOME_INTENT, false) == true
-        isDefaultHomeApp = isCurrentAppDefaultHome()
-
-        AppPickerNotificationHelper.ensureChannel(this)
-        refreshNotificationState()
 
         if (savedInstanceState == null &&
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
@@ -64,6 +62,15 @@ class AppPickerActivity : ComponentActivity() {
             val apps by viewModel.apps.collectAsState()
             val isLoading by viewModel.isLoading.collectAsState()
             val selectedPackageName by viewModel.selectedPackageName.collectAsState()
+            val selectedUserHandle by viewModel.selectedUserHandle.collectAsState()
+
+            val getCachedIcon = remember(viewModel) { viewModel::getCachedIcon }
+            val loadIcon = remember(viewModel) { viewModel::loadIcon }
+            val onSelectDefaultApp = remember { ::handleSelectDefaultApp }
+            val onLaunchAppOnce = remember { ::handleLaunchAppOnce }
+            val onClearDefaultApp = remember { ::handleClearDefaultApp }
+            val onChangeHomeLauncherClick = remember { ::openHomeSettings }
+            val onEnableNotificationsClick = remember { ::handleEnableNotificationsClick }
 
             BackHandler(
                 enabled = LauncherRouting.shouldConsumeBackOnPicker(
@@ -77,15 +84,16 @@ class AppPickerActivity : ComponentActivity() {
                 AppListScreen(
                     apps = apps,
                     selectedPackageName = selectedPackageName,
+                    selectedUserHandle = selectedUserHandle,
                     isLoading = isLoading,
                     notificationsEnabled = notificationsEnabled,
-                    getCachedIcon = viewModel::getCachedIcon,
-                    loadIcon = viewModel::loadIcon,
-                    onSelectDefaultApp = ::handleSelectDefaultApp,
-                    onLaunchAppOnce = ::handleLaunchAppOnce,
-                    onClearDefaultApp = ::handleClearDefaultApp,
-                    onChangeHomeLauncherClick = ::openHomeSettings,
-                    onEnableNotificationsClick = ::handleEnableNotificationsClick
+                    getCachedIcon = getCachedIcon,
+                    loadIcon = loadIcon,
+                    onSelectDefaultApp = onSelectDefaultApp,
+                    onLaunchAppOnce = onLaunchAppOnce,
+                    onClearDefaultApp = onClearDefaultApp,
+                    onChangeHomeLauncherClick = onChangeHomeLauncherClick,
+                    onEnableNotificationsClick = onEnableNotificationsClick
                 )
             }
         }
@@ -95,8 +103,10 @@ class AppPickerActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         fromHomeIntent = intent.getBooleanExtra(LauncherRouting.EXTRA_FROM_HOME_INTENT, false)
-        isDefaultHomeApp = isCurrentAppDefaultHome()
-        refreshNotificationState()
+        if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+            isDefaultHomeApp = isCurrentAppDefaultHome()
+            refreshNotificationState()
+        }
     }
 
     override fun onResume() {
@@ -106,16 +116,14 @@ class AppPickerActivity : ComponentActivity() {
         isDefaultHomeApp = isCurrentAppDefaultHome()
         refreshNotificationState()
         viewModel.syncSelectedPackage()
-        viewModel.refreshApps()
+        viewModel.refreshAppsIfNeeded()
     }
 
     private fun refreshNotificationState() {
-        val enabled = AppPickerNotificationHelper.areNotificationsEnabled(this)
-        notificationsEnabled = if (enabled) {
-            AppPickerNotificationHelper.showNotification(this)
-        } else {
-            false
-        }
+        notificationsEnabled = AppPickerNotificationHelper.showNotification(
+            this,
+            onlyIfMissing = true
+        )
     }
 
     private fun isCurrentAppDefaultHome(): Boolean {
@@ -137,7 +145,7 @@ class AppPickerActivity : ComponentActivity() {
     private fun handleSelectDefaultApp(item: AppItem) {
         if (viewModel.tryLaunchItem(item, launchContext = this)) {
             viewModel.setDefaultItem(item)
-            refreshNotificationState()
+            AppPickerNotificationHelper.ensureNotificationAsync(applicationContext)
             finish()
         } else {
             Toast.makeText(this, R.string.error_cannot_launch_app, Toast.LENGTH_SHORT).show()

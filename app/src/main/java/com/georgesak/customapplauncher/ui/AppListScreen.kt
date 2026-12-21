@@ -2,6 +2,7 @@ package com.georgesak.customapplauncher.ui
 
 import android.content.ComponentName
 import android.os.Process
+import android.os.UserHandle
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -64,10 +65,16 @@ import com.georgesak.customapplauncher.AppListFilter
 import com.georgesak.customapplauncher.R
 import com.georgesak.customapplauncher.ui.theme.CustomAppLauncherTheme
 
+private val AppIconSize = 40.dp
+private val IconPlaceholderShape = RoundedCornerShape(10.dp)
+private val DefaultBadgeShape = RoundedCornerShape(12.dp)
+private const val APP_ROW_CONTENT_TYPE = "app_row"
+
 @Composable
 fun AppListScreen(
     apps: List<AppItem>,
     selectedPackageName: String?,
+    selectedUserHandle: UserHandle? = null,
     isLoading: Boolean = false,
     notificationsEnabled: Boolean = true,
     getCachedIcon: (String) -> ImageBitmap? = { null },
@@ -80,14 +87,27 @@ fun AppListScreen(
 ) {
     val focusManager = LocalFocusManager.current
     var filterText by rememberSaveable { mutableStateOf("") }
+    val iconSizePx = with(LocalDensity.current) { AppIconSize.roundToPx() }
+    val clickLabel = stringResource(R.string.action_set_default_and_launch)
+    val longClickLabel = stringResource(R.string.action_launch_once)
+    val defaultBadgeText = stringResource(R.string.default_app_badge)
 
-    val filteredApps = remember(apps, selectedPackageName, filterText) {
+    val matchesSelection = remember(selectedPackageName, selectedUserHandle) {
+        { app: AppItem ->
+            selectedPackageName != null &&
+                app.packageName == selectedPackageName &&
+                (selectedUserHandle == null || app.userHandle == selectedUserHandle)
+        }
+    }
+
+    val filteredApps = remember(apps, selectedPackageName, selectedUserHandle, filterText) {
         AppListFilter.filterAndSort(
             apps = apps,
             selectedPackageName = selectedPackageName,
             query = filterText,
             packageNameSelector = { it.packageName },
-            labelSelector = { it.label }
+            labelSelector = { it.label },
+            isSelectedPredicate = matchesSelection
         )
     }
 
@@ -207,11 +227,16 @@ fun AppListScreen(
                         LazyColumn(modifier = Modifier.fillMaxSize()) {
                             items(
                                 items = filteredApps,
-                                key = { it.stableKey }
+                                key = { it.stableKey },
+                                contentType = { APP_ROW_CONTENT_TYPE }
                             ) { app ->
                                 AppRow(
                                     app = app,
-                                    isSelected = app.packageName == selectedPackageName,
+                                    isSelected = matchesSelection(app),
+                                    iconSizePx = iconSizePx,
+                                    clickLabel = clickLabel,
+                                    longClickLabel = longClickLabel,
+                                    defaultBadgeText = defaultBadgeText,
                                     getCachedIcon = getCachedIcon,
                                     loadIcon = loadIcon,
                                     onSelectDefaultApp = onSelectDefaultApp,
@@ -232,6 +257,10 @@ fun AppListScreen(
 private fun AppRow(
     app: AppItem,
     isSelected: Boolean,
+    iconSizePx: Int,
+    clickLabel: String,
+    longClickLabel: String,
+    defaultBadgeText: String,
     getCachedIcon: (String) -> ImageBitmap?,
     loadIcon: suspend (AppItem, Int) -> ImageBitmap?,
     onSelectDefaultApp: (AppItem) -> Unit,
@@ -239,14 +268,12 @@ private fun AppRow(
     modifier: Modifier = Modifier
 ) {
     val haptics = LocalHapticFeedback.current
-    val iconSize = 40.dp
-    val iconSizePx = with(LocalDensity.current) { iconSize.roundToPx() }
-    var iconBitmap by remember(app.stableKey) {
-        mutableStateOf(getCachedIcon(app.stableKey))
+    var iconBitmap by remember(app.stableKey, iconSizePx) {
+        mutableStateOf(getCachedIcon(app.stableKey)?.takeIf { it.width == iconSizePx })
     }
 
-    LaunchedEffect(app.stableKey, iconSizePx) {
-        if (iconBitmap == null) {
+    if (iconBitmap == null) {
+        LaunchedEffect(app.stableKey, iconSizePx) {
             iconBitmap = loadIcon(app, iconSizePx)
         }
     }
@@ -261,8 +288,8 @@ private fun AppRow(
             .fillMaxWidth()
             .background(containerColor)
             .combinedClickable(
-                onClickLabel = stringResource(R.string.action_set_default_and_launch),
-                onLongClickLabel = stringResource(R.string.action_launch_once),
+                onClickLabel = clickLabel,
+                onLongClickLabel = longClickLabel,
                 onClick = { onSelectDefaultApp(app) },
                 onLongClick = {
                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -277,13 +304,13 @@ private fun AppRow(
             Image(
                 bitmap = bitmap,
                 contentDescription = null,
-                modifier = Modifier.size(iconSize)
+                modifier = Modifier.size(AppIconSize)
             )
         } else {
             Box(
                 modifier = Modifier
-                    .size(iconSize)
-                    .clip(RoundedCornerShape(10.dp))
+                    .size(AppIconSize)
+                    .clip(IconPlaceholderShape)
                     .background(MaterialTheme.colorScheme.surfaceVariant)
             )
         }
@@ -304,10 +331,10 @@ private fun AppRow(
             Surface(
                 color = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary,
-                shape = RoundedCornerShape(12.dp)
+                shape = DefaultBadgeShape
             ) {
                 Text(
-                    text = stringResource(R.string.default_app_badge),
+                    text = defaultBadgeText,
                     style = MaterialTheme.typography.labelSmall,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                 )

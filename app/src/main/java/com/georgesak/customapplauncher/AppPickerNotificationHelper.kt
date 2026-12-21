@@ -11,6 +11,8 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import java.util.Locale
+import java.util.concurrent.Executors
 
 /**
  * Manages the persistent low-priority notification that reopens [AppPickerActivity].
@@ -20,18 +22,20 @@ object AppPickerNotificationHelper {
     const val NOTIFICATION_ID = 1
 
     @Volatile
-    private var refreshedInCurrentProcess = false
+    private var ensuredChannelLocale: Locale? = null
 
-    fun areNotificationsEnabled(context: Context): Boolean {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.POST_NOTIFICATIONS
-            ) != PackageManager.PERMISSION_GRANTED
-        ) {
-            return false
+    private val notificationExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "picker-notification").apply { isDaemon = true }
+    }
+
+    fun ensureNotificationAsync(context: Context) {
+        val appContext = context.applicationContext
+        notificationExecutor.execute {
+            showNotification(appContext, onlyIfMissing = true)
         }
+    }
 
+    private fun isChannelAndAppNotificationsEnabled(context: Context): Boolean {
         if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) {
             return false
         }
@@ -48,8 +52,25 @@ object AppPickerNotificationHelper {
         return true
     }
 
+    fun areNotificationsEnabled(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            return false
+        }
+
+        return isChannelAndAppNotificationsEnabled(context)
+    }
+
     fun ensureChannel(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val currentLocale = Locale.getDefault()
+            if (ensuredChannelLocale == currentLocale) {
+                return
+            }
             val name = context.getString(R.string.notification_channel_name)
             val descriptionText = context.getString(R.string.notification_channel_description)
             val importance = NotificationManager.IMPORTANCE_LOW
@@ -59,6 +80,7 @@ object AppPickerNotificationHelper {
             val notificationManager =
                 context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             notificationManager.createNotificationChannel(channel)
+            ensuredChannelLocale = currentLocale
         }
     }
 
@@ -71,11 +93,11 @@ object AppPickerNotificationHelper {
         ) {
             return false
         }
-        if (!areNotificationsEnabled(context)) {
+        if (!isChannelAndAppNotificationsEnabled(context)) {
             return false
         }
 
-        if (onlyIfMissing && refreshedInCurrentProcess) {
+        if (onlyIfMissing) {
             val notificationManager =
                 context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             val isActive = runCatching {
@@ -113,7 +135,6 @@ object AppPickerNotificationHelper {
 
         return try {
             NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, builder.build())
-            refreshedInCurrentProcess = true
             true
         } catch (_: SecurityException) {
             false

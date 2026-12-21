@@ -1,6 +1,5 @@
 package com.georgesak.customapplauncher
 
-import android.content.ComponentName
 import android.content.Intent
 
 /**
@@ -53,12 +52,5 @@ object LauncherRouting {
             addFlags(directLaunchFlags())
             setClassName(packageName, className)
         }
-    }
-
-    fun createDirectLaunchIntent(componentName: ComponentName): Intent {
-        return createDirectLaunchIntent(
-            packageName = componentName.packageName,
-            className = componentName.className
-        )
     }
 }

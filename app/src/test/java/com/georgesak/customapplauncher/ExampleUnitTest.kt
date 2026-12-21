@@ -289,4 +289,99 @@ class ExampleUnitTest {
         )
         assertTrue(emptyResult.isEmpty())
     }
+
+    @Test
+    fun launcherPreferences_doesNotInitializeLegacyStore_whenPrimaryHasValue() {
+        val primary = FakeKeyValueStore(
+            mapOf(
+                LauncherPreferences.KEY_LAST_LAUNCHED_APP to "com.primary.app",
+                LauncherPreferences.KEY_LAST_LAUNCHED_CLASS to "com.primary.app.MainActivity"
+            )
+        )
+        var providerInvocations = 0
+        val prefs = LauncherPreferences(
+            primaryStore = primary,
+            legacyStoreProvider = {
+                providerInvocations++
+                FakeKeyValueStore()
+            }
+        )
+
+        assertEquals("com.primary.app", prefs.getLastLaunchedApp())
+        assertEquals(
+            SavedLaunchTarget(
+                packageName = "com.primary.app",
+                className = "com.primary.app.MainActivity",
+                userSerialNumber = null
+            ),
+            prefs.getSavedTarget()
+        )
+        assertEquals(0, providerInvocations)
+    }
+
+    @Test
+    fun launcherPreferences_userSerialAndSavedTarget_persistAndClearAtomically() {
+        val primary = FakeKeyValueStore()
+        val legacy = FakeKeyValueStore()
+        val prefs = LauncherPreferences(primary, legacy)
+
+        assertNull(prefs.getSavedTarget())
+
+        prefs.setLastLaunchedApp("com.work.app", "com.work.app.Main", 10L)
+        assertEquals(
+            SavedLaunchTarget(
+                packageName = "com.work.app",
+                className = "com.work.app.Main",
+                userSerialNumber = 10L
+            ),
+            prefs.getSavedTarget()
+        )
+        assertEquals(10L, prefs.getLastLaunchedUserSerial())
+
+        prefs.setLastLaunchedApp("com.personal.app", "com.personal.app.Main", null)
+        assertEquals(
+            SavedLaunchTarget(
+                packageName = "com.personal.app",
+                className = "com.personal.app.Main",
+                userSerialNumber = null
+            ),
+            prefs.getSavedTarget()
+        )
+        assertNull(prefs.getLastLaunchedUserSerial())
+
+        prefs.clearLastLaunchedApp()
+        assertNull(prefs.getSavedTarget())
+        assertNull(prefs.getLastLaunchedUserSerial())
+    }
+
+    @Test
+    fun appListFilter_isSelectedPredicate_pinsOnlyMatchingProfileWhenPackageDuplicated() {
+        data class ProfileEntry(val pkg: String, val label: String, val profile: String)
+
+        val entries = listOf(
+            ProfileEntry("com.alpha", "Alpha", "personal"),
+            ProfileEntry("com.android.chrome", "Chrome", "personal"),
+            ProfileEntry("com.android.chrome", "Chrome", "work"),
+            ProfileEntry("com.zoom", "Zoom", "personal")
+        )
+
+        val result = AppListFilter.filterAndSort(
+            apps = entries,
+            selectedPackageName = "com.android.chrome",
+            query = "",
+            packageNameSelector = { it.pkg },
+            labelSelector = { it.label },
+            isSelectedPredicate = { it.pkg == "com.android.chrome" && it.profile == "work" }
+        )
+
+        assertEquals(
+            listOf(
+                ProfileEntry("com.android.chrome", "Chrome", "work"),
+                ProfileEntry("com.alpha", "Alpha", "personal"),
+                ProfileEntry("com.android.chrome", "Chrome", "personal"),
+                ProfileEntry("com.zoom", "Zoom", "personal")
+            ),
+            result
+        )
+    }
 }
